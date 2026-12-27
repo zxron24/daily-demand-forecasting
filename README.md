@@ -1,87 +1,194 @@
-# 每日需求预测分析
-Daily Demand Forecasting
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
 
-## 1. 项目简介
+# =====================================
+# 1. Generate synthetic daily demand data
+# =====================================
 
-本项目使用 Python 建立每日需求预测模型，
-比较三种基础预测方法的表现。
+np.random.seed(42)
 
-项目重点是学习时间序列预测、
-模型评价和预测误差分析。
+n = 365
 
-## 2. 数据说明
+dates = pd.date_range(
+    start="2025-01-01",
+    periods=n,
+    freq="D"
+)
 
-- 数据类型：模拟每日需求数据
-- 数据长度：365天
-- 起始日期：2025-01-01
-- 趋势：逐渐增长
-- 季节性：每周周期性变化
-- 随机噪声：模拟需求波动
+trend = np.linspace(100, 150, n)
 
-## 3. 预测模型
+seasonality = 15 * np.sin(
+    2 * np.pi * np.arange(n) / 7
+)
 
-### 模型一：朴素预测
-Naive Forecast
+noise = np.random.normal(0, 5, n)
 
-使用前一天的实际需求预测下一天。
+demand = trend + seasonality + noise
 
-### 模型二：季节性朴素预测
-Seasonal Naive Forecast
+df = pd.DataFrame({
+    "date": dates,
+    "demand": demand
+})
 
-使用七天前的实际需求预测下一天。
+df = df.set_index("date")
 
-### 模型三：移动平均
-Moving Average
+# =====================================
+# 2. Split training and test data
+# =====================================
 
-使用过去七天的平均需求预测下一天。
+train = df.iloc[:300]
+test = df.iloc[300:]
 
-## 4. 实验设计
+print("Training observations:", len(train))
+print("Testing observations:", len(test))
 
-- 训练集：前300天
-- 测试集：后65天
-- 预测方式：滚动单步预测
-- 每天使用当时已经观察到的真实数据进行预测
+# =====================================
+# 3. Generate forecasts
+# Rolling one-step-ahead forecasting
+# =====================================
 
-## 5. 模型评价指标
+naive = df["demand"].shift(1).iloc[300:]
 
-### MAE
-平均绝对误差。
+seasonal_naive = (
+    df["demand"].shift(7).iloc[300:]
+)
 
-数值越低，平均预测误差越小。
+moving_average = (
+    df["demand"]
+    .shift(1)
+    .rolling(window=7)
+    .mean()
+    .iloc[300:]
+)
 
-### RMSE
-均方根误差。
+results = pd.DataFrame({
+    "Actual": test["demand"],
+    "Naive": naive,
+    "Seasonal_Naive": seasonal_naive,
+    "Moving_Average": moving_average
+})
 
-数值越低，较大预测误差的整体惩罚越小。
+# =====================================
+# 4. Calculate evaluation metrics
+# =====================================
 
-## 6. 实验结论
+def calculate_mae(actual, predicted):
+    return np.mean(np.abs(actual - predicted))
 
-在本次模拟数据实验中，
-季节性朴素预测表现最好。
 
-这说明每周周期性规律
-对本次需求预测具有重要作用。
+def calculate_rmse(actual, predicted):
+    return np.sqrt(
+        np.mean((actual - predicted) ** 2)
+    )
 
-移动平均虽然能够平滑波动，
-但可能削弱明显的周期性信息。
 
-## 7. 技术工具
+metrics = []
 
-- Python
-- NumPy
-- Pandas
-- Scikit-learn
-- Matplotlib
+for model in [
+    "Naive",
+    "Seasonal_Naive",
+    "Moving_Average"
+]:
 
-## 8. 项目局限性
+    mae = calculate_mae(
+        results["Actual"],
+        results[model]
+    )
 
-本项目使用模拟数据，
-不能直接代表真实商业需求。
+    rmse = calculate_rmse(
+        results["Actual"],
+        results[model]
+    )
 
-未来将进一步研究：
+    metrics.append({
+        "Model": model,
+        "MAE": mae,
+        "RMSE": rmse
+    })
 
-- ARIMA 和 SARIMA
-- 指数平滑
-- 机器学习预测
-- 预测区间
-- 不确定性量化
+metrics_df = pd.DataFrame(metrics)
+
+print("\nModel Evaluation:")
+print(metrics_df.round(3).to_string(index=False))
+
+# =====================================
+# 5. Identify the best model
+# =====================================
+
+best_model = metrics_df.loc[
+    metrics_df["MAE"].idxmin()
+]
+
+print("\nBest model based on MAE:")
+print(best_model["Model"])
+
+# =====================================
+# 6. Calculate forecast errors
+# =====================================
+
+results["Seasonal_Error"] = (
+    results["Actual"] -
+    results["Seasonal_Naive"]
+)
+
+# =====================================
+# 7. Plot forecasts and errors
+# =====================================
+
+fig, (ax1, ax2) = plt.subplots(
+    2, 1,
+    figsize=(12, 10)
+)
+
+ax1.plot(
+    results.index,
+    results["Actual"],
+    label="Actual Demand"
+)
+
+ax1.plot(
+    results.index,
+    results["Naive"],
+    label="Naive Forecast"
+)
+
+ax1.plot(
+    results.index,
+    results["Seasonal_Naive"],
+    label="Seasonal Naive"
+)
+
+ax1.plot(
+    results.index,
+    results["Moving_Average"],
+    label="Moving Average"
+)
+
+ax1.set_title("Daily Demand Forecast Comparison")
+ax1.set_ylabel("Demand")
+ax1.legend()
+ax1.grid(True)
+
+ax2.plot(
+    results.index,
+    results["Seasonal_Error"],
+    label="Seasonal Naive Error"
+)
+
+ax2.axhline(
+    y=0,
+    linestyle="--"
+)
+
+ax2.set_title("Forecast Error Analysis")
+ax2.set_ylabel("Actual - Forecast")
+ax2.set_xlabel("Date")
+ax2.legend()
+ax2.grid(True)
+
+plt.tight_layout()
+plt.savefig("forecasting_results.png", dpi=150)
+plt.show()
+
+print("\nForecasting analysis completed.")
